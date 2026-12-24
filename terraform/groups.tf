@@ -5,8 +5,9 @@
 # group (see README.md). The key is the group name the API checks for.
 locals {
   api_groups = {
-    busable  = "Can call the Busable API"
-    template = "Can call the Template API"
+    busable         = "Can call the Busable API"
+    "busable-admin" = "Can call the Busable API's admin endpoints (also needs busable)"
+    template        = "Can call the Template API"
   }
 }
 
