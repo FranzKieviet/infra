@@ -7,6 +7,12 @@ on:
         required: false
         type: string
         default: "."
+      project:
+        required: true
+        type: string
+      branch:
+        required: true
+        type: string
 
 jobs:
   terraform:
@@ -30,20 +36,35 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-west-2
 
-      - run: terraform init
-      - run: terraform validate
+      - name: Extract branch and compute prefix
+        id: branch_info
+        run: |
+            BRANCH="${{ inputs.branch }}"
+            if [ -z "$BRANCH" ]; then
+              BRANCH="${{ github.ref_name }}"
+            fi
+            STACK=$(echo "$BRANCH" | cut -c1 | tr '[:upper:]' '[:lower:]')
+            echo "BRANCH=$BRANCH" >> $GITHUB_OUTPUT
+            echo "STACK=$STACK" >> $GITHUB_OUTPUT
+
+      - name: Terraform init
+        run: terraform init -backend-config="key=${{ inputs.project }}/${{ steps.branch_info.outputs.BRANCH }}/terraform.tfstate"
       
-      - name: Terraform Plan (Master)
-        if: github.ref == 'refs/heads/master'
-        run: terraform plan -var-file=tfvars/master.tfvars -var-file=tfvars/prod.tfvars
+      - name: Terraform validate
+        run: terraform validate
+
+      - name: Terraform Plan (Prod)
+        if: steps.branch_info.outputs.BRANCH == 'master'
+        run: terraform plan -input=false -var-file=tfvars/master.tfvars -var-file=tfvars/prod.tfvars
       
       - name: Terraform Plan (Non-Prod)
-        if: github.ref != 'refs/heads/master'
-        run: terraform plan -var-file=tfvars/master.tfvars -var-file=tfvars/nonprod.tfvars
-      - name: Apply (Master)
-        if: github.ref == 'refs/heads/master'
-        run: terraform apply -auto-approve -var-file=tfvars/master.tfvars -var-file=tfvars/prod.tfvars
+        if: steps.branch_info.outputs.BRANCH != 'master'
+        run: terraform plan -input=false -var-file=tfvars/master.tfvars -var-file=tfvars/nonprod.tfvars -var="branch=${{ steps.branch_info.outputs.STACK }}"
+
+      - name: Apply (Prod)
+        if: steps.branch_info.outputs.BRANCH == 'master'
+        run: terraform apply -auto-approve -input=false -var-file=tfvars/master.tfvars -var-file=tfvars/prod.tfvars
       
       - name: Apply (Non-Prod)
-        if: github.ref != 'refs/heads/master'
-        run: terraform apply -auto-approve -var-file=tfvars/master.tfvars -var-file=tfvars/nonprod.tfvars
+        if: steps.branch_info.outputs.BRANCH != 'master'
+        run: terraform apply -auto-approve -input=false -var-file=tfvars/master.tfvars -var-file=tfvars/nonprod.tfvars -var="branch=${{ steps.branch_info.outputs.STACK }}"
