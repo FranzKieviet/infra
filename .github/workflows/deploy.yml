@@ -1,0 +1,75 @@
+name: Deploy Auth
+
+on:
+  push:
+    branches:
+      - master # prod (us-west-2)
+      - dev    # dev (us-east-1)
+  pull_request:
+
+jobs:
+  validate:
+    # Format and validate only. Uses no AWS credentials.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+
+      - name: Terraform validate
+        run: |
+          terraform init -backend=false -input=false
+          terraform fmt -check -recursive
+          terraform validate
+
+  deploy:
+    needs: validate
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    # One deploy per branch at a time, so two pushes never apply against the same state
+    concurrency:
+      group: deploy-${{ github.ref_name }}
+      cancel-in-progress: false
+
+    defaults:
+      run:
+        working-directory: terraform
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+
+      # master deploys to prod (us-west-2); dev deploys to dev (us-east-1)
+      - name: Resolve target region
+        id: target
+        run: |
+          if [ "${{ github.ref_name }}" = "master" ]; then
+            REGION="us-west-2"
+          else
+            REGION="us-east-1"
+          fi
+          echo "REGION=$REGION" >> $GITHUB_OUTPUT
+          echo "TF_VAR_aws_region=$REGION" >> $GITHUB_ENV
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ steps.target.outputs.REGION }}
+
+      - name: Terraform init
+        run: terraform init -input=false -backend-config="key=auth/${{ steps.target.outputs.REGION }}/terraform.tfstate"
+
+      - name: Terraform plan
+        run: terraform plan -input=false -out=tfplan
+
+      - name: Terraform apply
+        run: terraform apply -auto-approve -input=false tfplan
+
+      - name: Show endpoints
+        run: terraform output

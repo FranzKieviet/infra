@@ -1,0 +1,22 @@
+# Terraform
+.terraform/
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+tfplan
+crash.log
+.terraformrc
+terraform.rc
+*.tfvars.local
+*.auto.tfvars
+
+# Lambda zip built by the archive provider
+terraform/.build/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Local secrets
+.env
+.env.*
